@@ -1232,14 +1232,22 @@
           onEmpCodeLookup('extra_rep');
         }
 
+        // if (conf.isMainLocked) {
+        //   document.getElementById('btnMainSubmit').disabled = true;
+        //   document.getElementById('btnMainSubmit').classList.add('opacity-50', 'cursor-not-allowed');
+        //   document.getElementById('mainLockNotice').classList.remove('hidden');
+        // }
+        // if (conf.isExtraLocked) {
+        //   document.getElementById('btnExtraSubmit').disabled = true;
+        //   document.getElementById('btnExtraSubmit').classList.add('opacity-50', 'cursor-not-allowed');
+        //   document.getElementById('extraLockNotice').classList.remove('hidden');
+        // }
         if (conf.isMainLocked) {
-          document.getElementById('btnMainSubmit').disabled = true;
-          document.getElementById('btnMainSubmit').classList.add('opacity-50', 'cursor-not-allowed');
+          // Chỉ hiện thông báo đã quá giờ, KHÔNG khóa nút để Admin còn có thể thao tác
           document.getElementById('mainLockNotice').classList.remove('hidden');
         }
         if (conf.isExtraLocked) {
-          document.getElementById('btnExtraSubmit').disabled = true;
-          document.getElementById('btnExtraSubmit').classList.add('opacity-50', 'cursor-not-allowed');
+          // Chỉ hiện thông báo đã quá giờ, KHÔNG khóa nút để Admin còn có thể thao tác
           document.getElementById('extraLockNotice').classList.remove('hidden');
         }
       } catch (err) {
