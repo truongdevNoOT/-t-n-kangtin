@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hệ Thống Nhật Ký Sản Xuất HPP / MES</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+  <style>
+    [v-cloak] { display: none; }
+    .touch-btn { touch-action: manipulation; user-select: none; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans h-screen flex flex-col overflow-hidden">
+
+<div id="app" v-cloak class="flex-1 flex flex-col h-full">
+
+  <!-- TOP HEADER -->
+  <header class="bg-slate-900 text-white px-6 py-2.5 flex justify-between items-center shadow-md border-b-4 border-blue-600">
+    <div class="flex items-center space-x-3">
+      <div class="bg-blue-600 text-white p-2 rounded-lg flex items-center justify-center shadow">
+        <i class="fa-solid fa-industry text-lg"></i>
+      </div>
+      <div>
+        <h1 class="text-lg font-bold tracking-wide">HỆ THỐNG NHẬT KÝ SẢN XUẤT (MES)</h1>
+        <p class="text-xs text-slate-400">Kết nối SAP S/4HANA & CSDL HPP.v2026test</p>
+      </div>
+    </div>
+
+    <div class="flex items-center space-x-5">
+      <div class="flex items-center space-x-2 bg-slate-800 px-3 py-1 rounded-full border border-slate-700">
+        <span class="w-2.5 h-2.5 rounded-full" :class="sapOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'"></span>
+        <span class="text-xs font-medium">{{ sapOnline ? 'SAP S/4 Kết Nối' : 'Chế độ Nội Bộ (Local DB)' }}</span>
+      </div>
+
+      <div v-if="user" class="flex items-center space-x-3 bg-slate-800 px-3 py-1 rounded-lg border border-slate-700">
+        <div class="w-7 h-7 rounded-full bg-blue-500 flex items-center justify-center font-bold text-xs">
+          {{ user.emp_name.charAt(0) }}
+        </div>
+        <div class="text-left">
+          <div class="text-xs font-semibold">{{ user.emp_name }}</div>
+          <div class="text-[10px] text-slate-400">{{ user.emp_code }}</div>
+        </div>
+        <button @click="logout" class="ml-2 text-slate-400 hover:text-red-400 transition" title="Đăng xuất">
+          <i class="fa-solid fa-right-from-bracket"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MÀN HÌNH ĐĂNG NHẬP -->
+  <div v-if="!user" class="flex-1 flex items-center justify-center p-6 bg-slate-200">
+    <div class="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full border border-slate-300 text-center">
+      <div class="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl">
+        <i class="fa-solid fa-id-card"></i>
+      </div>
+      <h2 class="text-2xl font-bold mb-2">Đăng Nhập Thao Tác</h2>
+      <p class="text-sm text-slate-500 mb-6">Quét mã vạch thẻ nhân viên hoặc nhập mã số</p>
+      <form @submit.prevent="login">
+        <input 
+          ref="loginInput"
+          v-model="loginEmpCode"
+          type="text" 
+          placeholder="Mã NV (VD: 89269001)..."
+          class="w-full text-center text-xl font-bold tracking-wider px-4 py-3 border-2 border-slate-300 rounded-xl focus:border-blue-600 focus:outline-none mb-4 uppercase"
+          autofocus
+        />
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-lg transition">
+          Xác Nhận Đăng Nhập
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- GIAO DIỆN CHÍNH -->
+  <div v-else class="flex-1 flex overflow-hidden">
+
+    <!-- CỘT TRÁI: Nhập liệu sản xuất & Chi tiết BOM (Chiếm 68%) -->
+    <div class="w-[68%] p-3.5 flex flex-col space-y-3 overflow-y-auto">
+
+      <!-- THANH CÔNG ĐOẠN & THIẾT BỊ -->
+      <div class="bg-white p-2.5 rounded-xl shadow-sm border border-slate-200 flex items-center justify-between text-xs">
+        <div class="flex items-center space-x-2">
+          <span class="font-bold text-slate-600"><i class="fa-solid fa-arrows-split-up-and-left mr-1"></i> Công Đoạn:</span>
+          <select v-model="currentKotei" @change="handleScan" class="font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-1 rounded-lg focus:outline-none">
+            <option value="A3010">A3010 - Tạo hình sơ bộ (予備成形)</option>
+            <option value="A3020">A3020 - Nung thiêu kết (焼成)</option>
+            <option value="A3030">A3030 - Kiểm tra nội bộ (工程内検査)</option>
+            <option value="A3040">A3040 - Kiểm tra ngoại quan (外観検査)</option>
+            <option value="A3041">A3041 - Kiểm tra kích thước (寸法検査)</option>
+            <option value="A3050">A3050 - Đóng gói phôi (素材梱包)</option>
+            <option value="A3510">A3510 - Cắt gọt thô (加工切削)</option>
+            <option value="A3570">A3570 - Đóng gói hoàn thiện (加工梱包)</option>
+          </select>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <span class="font-bold text-slate-600"><i class="fa-solid fa-gear mr-1"></i> Thiết bị:</span>
+          <input 
+            v-model="machineCode" 
+            type="text" 
+            placeholder="Mã máy..."
+            class="font-semibold border border-slate-300 px-2 py-1 rounded-lg w-36 uppercase focus:border-blue-500 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <!-- Ô QUÉT MÃ CHỈ THỊ (AUTO FOCUS) -->
+      <div class="bg-white p-2.5 rounded-xl shadow-sm border-2 border-blue-400 flex items-center space-x-2">
+        <div class="text-blue-600 text-lg pl-1"><i class="fa-solid fa-barcode"></i></div>
+        <input 
+          ref="scanInput"
+          v-model="barcodeScan"
+          @keyup.enter="handleScan"
+          type="text" 
+          placeholder="Quét mã chỉ thị sản xuất (Số lệnh / Lot SAP)... [Nhấn Enter]"
+          class="flex-1 text-base font-bold tracking-wider border-none focus:outline-none uppercase"
+        />
+        <button @click="handleScan" class="bg-blue-600 text-white px-3.5 py-1 rounded-lg text-xs font-semibold hover:bg-blue-700 transition">
+          Tìm Kiếm
+        </button>
+      </div>
+
+      <!-- CARD THÔNG TIN CHỈ THỊ SẢN XUẤT -->
+      <div v-if="order" class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 grid grid-cols-3 gap-2">
+        <div class="col-span-2">
+          <div class="text-[10px] text-slate-400 font-bold uppercase">Mặt Hàng & Quy Cách</div>
+          <div class="text-base font-bold text-slate-800 truncate">{{ order.item_name || '---' }}</div>
+          <div class="text-xs text-blue-600 font-mono">Mã: {{ order.item_code }} | Bản vẽ: {{ order.drawing_no || 'N/A' }}</div>
+          <div class="text-xs text-slate-500">Kích thước: <span class="font-semibold">{{ order.size_text || '---' }}</span> | Chất liệu: <span class="font-semibold">{{ order.material_text || '---' }}</span></div>
+        </div>
+
+        <div class="bg-blue-50 p-2 rounded-lg border border-blue-100 flex flex-col justify-center text-right">
+          <div class="text-[10px] text-slate-500 font-bold">Kế Hoạch / Chỉ Thị</div>
+          <div class="text-xl font-black text-blue-700">{{ order.plan_qty }} <span class="text-xs font-normal text-slate-600">{{ order.unit }}</span></div>
+          <div class="text-[11px] text-slate-500 font-mono">Số Lệnh: <b>{{ order.order_no }}</b></div>
+        </div>
+      </div>
+
+      <!-- KHỐI TAB: BOM CHI TIẾT & TIÊU HAO NGUYÊN VẬT LIỆU -->
+      <div v-if="order" class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+        <!-- Tab Headers -->
+        <div class="flex border-b border-slate-200 bg-slate-50 text-xs font-bold">
+          <button 
+            @click="activeTab = 'consumption'" 
+            :class="activeTab === 'consumption' ? 'bg-white text-blue-600 border-b-2 border-blue-600' : 'text-slate-500 hover:text-slate-700'"
+            class="px-4 py-2 flex items-center space-x-1.5 transition"
+          >
+            <i class="fa-solid fa-boxes-packing"></i>
+            <span>Nguyên Vật Liệu Tiêu Thụ ({{ consumptionList.length }})</span>
+          </button>
+          <button 
+            @click="activeTab = 'bom'" 
+            :class="activeTab === 'bom' ? 'bg-white text-blue-600 border-b-2 border-blue-600' : 'text-slate-500 hover:text-slate-700'"
+            class="px-4 py-2 flex items-center space-x-1.5 transition"
+          >
+            <i class="fa-solid fa-list-check"></i>
+            <span>BOM Định Mức Toàn Bộ ({{ order.bom?.length || 0 }})</span>
+          </button>
+          <button 
+            @click="activeTab = 'routing'" 
+            :class="activeTab === 'routing' ? 'bg-white text-blue-600 border-b-2 border-blue-600' : 'text-slate-500 hover:text-slate-700'"
+            class="px-4 py-2 flex items-center space-x-1.5 transition"
+          >
+            <i class="fa-solid fa-timeline"></i>
+            <span>Quy Trình Công Nghệ ({{ order.routing?.length || 0 }})</span>
+          </button>
+        </div>
+
+        <!-- Tab 1: Bảng Nguyên Vật Liệu Tiêu Thụ (Cần quét số Lot như Excel cũ) -->
+        <div v-if="activeTab === 'consumption'" class="p-2.5 max-h-48 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] sticky top-0">
+              <tr>
+                <th class="p-1.5">Mã Linh Kiện</th>
+                <th class="p-1.5">Tên Vật Liệu</th>
+                <th class="p-1.5 text-center">Kho</th>
+                <th class="p-1.5 text-right">SL Tiêu Thụ</th>
+                <th class="p-1.5 w-40 text-center">Quét Số Lot (Bắt buộc)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <tr v-for="(item, idx) in consumptionList" :key="idx" class="hover:bg-blue-50/50">
+                <td class="p-1.5 font-mono font-bold text-blue-700">{{ item.mat_code }}</td>
+                <td class="p-1.5 truncate max-w-xs">{{ item.mat_name }}</td>
+                <td class="p-1.5 text-center font-mono text-slate-500">{{ item.storage_loc }}</td>
+                <td class="p-1.5 text-right font-bold text-slate-800">
+                  {{ (item.rate * (qtyOk + qtyNg)).toFixed(3) }} {{ item.unit }}
+                </td>
+                <td class="p-1.5">
+                  <input 
+                    v-model="item.lot_no"
+                    type="text" 
+                    placeholder="Quét Lot SAP..." 
+                    class="w-full border border-slate-300 rounded px-2 py-0.5 text-xs uppercase font-mono font-bold text-center focus:border-blue-500 focus:outline-none"
+                    :class="{'border-amber-400 bg-amber-50': !item.lot_no && !item.mat_code.startsWith('KA')}"
+                  />
+                </td>
+              </tr>
+              <tr v-if="consumptionList.length === 0">
+                <td colspan="5" class="text-center text-slate-400 py-4 text-xs">Không có vật tư tiêu hao trong công đoạn này</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tab 2: Danh sách BOM đầy đủ -->
+        <div v-if="activeTab === 'bom'" class="p-2.5 max-h-48 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] sticky top-0">
+              <tr>
+                <th class="p-1.5">Vị Trí</th>
+                <th class="p-1.5">Loại</th>
+                <th class="p-1.5">Mã Vật Liệu</th>
+                <th class="p-1.5">Mô Tả Vật Liệu</th>
+                <th class="p-1.5 text-right">Định Mức</th>
+                <th class="p-1.5 text-center">Kho</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <tr v-for="(b, idx) in order.bom" :key="idx" class="hover:bg-slate-50">
+                <td class="p-1.5 font-mono text-slate-500">{{ b.pos_no }}</td>
+                <td class="p-1.5 font-bold">{{ b.category }}</td>
+                <td class="p-1.5 font-mono font-bold text-blue-700">{{ b.mat_code }}</td>
+                <td class="p-1.5 truncate max-w-xs">{{ b.mat_name }}</td>
+                <td class="p-1.5 text-right font-bold">{{ b.qty }} {{ b.unit }}</td>
+                <td class="p-1.5 text-center font-mono text-slate-500">{{ b.storage_loc }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tab 3: Quy trình Routing -->
+        <div v-if="activeTab === 'routing'" class="p-2.5 max-h-48 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] sticky top-0">
+              <tr>
+                <th class="p-1.5">Bước</th>
+                <th class="p-1.5">Mã Công Đoạn</th>
+                <th class="p-1.5">Tổ Máy / Vị Trí</th>
+                <th class="p-1.5">Tên Thao Tác</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <tr v-for="(r, idx) in order.routing" :key="idx" class="hover:bg-slate-50" :class="{'bg-blue-50 font-bold': r.kotei_code === currentKotei}">
+                <td class="p-1.5 font-mono text-slate-500">{{ r.vornr }}</td>
+                <td class="p-1.5 font-mono text-blue-700">{{ r.kotei_code }}</td>
+                <td class="p-1.5 font-semibold text-slate-700">{{ r.work_center }}</td>
+                <td class="p-1.5">{{ r.kotei_name }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- BẢNG NHẬP SỐ LƯỢNG KẾT QUẢ CÔNG ĐOẠN -->
+      <div class="bg-white p-3.5 rounded-xl shadow-sm border border-slate-200 flex-1 flex flex-col justify-between">
+        <div>
+          <h3 class="text-xs font-bold text-slate-700 mb-2 uppercase tracking-wider flex items-center">
+            <i class="fa-solid fa-square-poll-vertical mr-1.5 text-blue-600"></i> Báo Cáo Sản Lượng Hoàn Thành
+          </h3>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="bg-emerald-50 border-2 border-emerald-400 p-3 rounded-xl">
+              <label class="text-[10px] font-black text-emerald-800 uppercase tracking-wide">Số Lượng Đạt (OK)</label>
+              <div class="flex items-center mt-1">
+                <input 
+                  v-model.number="qtyOk" 
+                  type="number" 
+                  min="0"
+                  class="w-full text-2xl font-black text-emerald-700 bg-transparent border-none focus:outline-none"
+                  @focus="activeInput = 'qtyOk'"
+                />
+                <span class="text-xs font-bold text-emerald-600">SP</span>
+              </div>
+            </div>
+
+            <div class="bg-red-50 border-2 border-red-400 p-3 rounded-xl">
+              <label class="text-[10px] font-black text-red-800 uppercase tracking-wide">Số Lượng Lỗi (NG)</label>
+              <div class="flex items-center mt-1">
+                <input 
+                  v-model.number="qtyNg" 
+                  type="number" 
+                  min="0"
+                  class="w-full text-2xl font-black text-red-700 bg-transparent border-none focus:outline-none"
+                  @focus="activeInput = 'qtyNg'"
+                />
+                <span class="text-xs font-bold text-red-600">SP</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-2.5 flex items-center justify-between bg-slate-50 p-2 rounded-lg border border-slate-200 text-xs">
+            <div class="flex items-center space-x-2">
+              <span class="font-bold text-slate-600">Thời gian làm (Phút):</span>
+              <input v-model.number="workTimeMinutes" type="number" class="w-16 text-center font-bold border border-slate-300 rounded px-1.5 py-0.5 bg-white" />
+            </div>
+            <div class="text-slate-500 font-semibold">
+              Mã xử lý: <span class="font-mono text-blue-600 font-bold">{{ processRecordNo || '(Chưa bắt đầu)' }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 NÚT ĐIỀU KHIỂN CHÍNH (F1 - F2 - F3) -->
+        <div class="grid grid-cols-3 gap-2 pt-2">
+          <button 
+            @click="actionStart" 
+            :disabled="!order || isStarted" 
+            class="touch-btn bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white py-3 px-3 rounded-xl font-bold text-xs flex items-center justify-center shadow transition"
+          >
+            <i class="fa-solid fa-play mr-1.5"></i> BẮT ĐẦU (F1)
+          </button>
+
+          <button 
+            @click="actionComplete" 
+            :disabled="!isStarted" 
+            class="touch-btn bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white py-3 px-3 rounded-xl font-bold text-xs flex items-center justify-center shadow transition"
+          >
+            <i class="fa-solid fa-check-double mr-1.5"></i> HOÀN THÀNH (F2)
+          </button>
+
+          <button 
+            @click="actionReset" 
+            class="touch-btn bg-slate-500 hover:bg-slate-600 text-white py-3 px-3 rounded-xl font-bold text-xs flex items-center justify-center shadow transition"
+          >
+            <i class="fa-solid fa-rotate-right mr-1.5"></i> LÀM MỚI (F3)
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- CỘT PHẢI: Bàn phím số Numpad cảm ứng & Lịch sử trong ca (Chiếm 32%) -->
+    <div class="w-[32%] p-3.5 bg-slate-50 border-l border-slate-200 flex flex-col space-y-3">
+      
+      <!-- BÀN PHÍM CẢM ỨNG (TOUCH NUMPAD) -->
+      <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200">
+        <div class="text-[11px] font-bold text-slate-500 mb-1.5 uppercase flex justify-between">
+          <span>Bàn Phím Số Cảm Ứng</span>
+          <span class="text-blue-600 font-bold">{{ activeInput === 'qtyOk' ? 'Số Lượng OK' : 'Số Lượng NG' }}</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button v-for="n in [1,2,3,4,5,6,7,8,9]" :key="n" @click="pressNum(n)" class="touch-btn bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 text-lg rounded-lg border border-slate-300 shadow-sm transition">
+            {{ n }}
+          </button>
+          <button @click="clearNum" class="touch-btn bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold py-2.5 text-base rounded-lg border border-amber-300 shadow-sm transition">
+            Xóa
+          </button>
+          <button @click="pressNum(0)" class="touch-btn bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 text-lg rounded-lg border border-slate-300 shadow-sm transition">
+            0
+          </button>
+          <button @click="switchInput" class="touch-btn bg-blue-100 hover:bg-blue-200 text-blue-800 font-bold py-2.5 text-xs rounded-lg border border-blue-300 shadow-sm transition">
+            Đổi Ô
+          </button>
+        </div>
+      </div>
+
+      <!-- BẢNG LỊCH SỬ THAO TÁC TRONG CA -->
+      <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 flex-1 flex flex-col overflow-hidden">
+        <div class="flex justify-between items-center mb-1.5">
+          <span class="text-xs font-bold text-slate-600 uppercase tracking-wide">Nhật Ký Đã Ghi Gần Đây</span>
+          <button @click="loadHistory" class="text-xs text-blue-600 hover:underline"><i class="fa-solid fa-arrows-rotate"></i> Tải lại</button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto space-y-2 pr-1">
+          <div v-for="item in historyList" :key="item.history_no" class="bg-slate-50 p-2 rounded-lg border border-slate-200 text-xs">
+            <div class="flex justify-between font-bold text-slate-700">
+              <span>Lệnh: {{ item.order_no }}</span>
+              <span class="text-blue-600 font-mono">{{ item.kotei_code }}</span>
+            </div>
+            <div class="flex justify-between text-slate-500 mt-1">
+              <span>OK: <b class="text-emerald-600">{{ item.qty_ok }}</b> | NG: <b class="text-red-500">{{ item.qty_ng }}</b></span>
+              <span>{{ item.end_time.substring(11, 16) }}</span>
+            </div>
+          </div>
+          <div v-if="historyList.length === 0" class="text-center text-slate-400 py-6 text-xs">
+            Chưa có ghi nhận nào trong ca làm việc
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+
+</div>
+
+<script>
+  const { createApp, ref, onMounted } = Vue;
+
+  createApp({
+    setup() {
+      const API_BASE = "http://127.0.0.1:8000/api";
+
+      const user = ref(null);
+      const loginEmpCode = ref("");
+      const sapOnline = ref(true);
+
+      const currentKotei = ref("A3010");
+      const machineCode = ref("");
+      const barcodeScan = ref("");
+      const order = ref(null);
+      const activeTab = ref("consumption"); // 'consumption', 'bom', 'routing'
+      const consumptionList = ref([]);
+
+      const processRecordNo = ref("");
+      const isStarted = ref(false);
+      const qtyOk = ref(0);
+      const qtyNg = ref(0);
+      const workTimeMinutes = ref(15);
+      const activeInput = ref("qtyOk");
+
+      const historyList = ref([]);
+      const scanInput = ref(null);
+      const loginInput = ref(null);
+
+      // Đăng nhập
+      const login = async () => {
+        if (!loginEmpCode.value) return;
+        try {
+          const res = await axios.post(`${API_BASE}/auth/login`, { emp_code: loginEmpCode.value });
+          user.value = res.data;
+          loadHistory();
+          setTimeout(() => scanInput.value?.focus(), 300);
+        } catch (err) {
+          alert(err.response?.data?.detail || "Đăng nhập thất bại");
+        }
+      };
+
+      const logout = () => {
+        user.value = null;
+        actionReset();
+      };
+
+      // Quét mã chỉ thị
+      const handleScan = async () => {
+        if (!barcodeScan.value) return;
+        try {
+          const res = await axios.get(`${API_BASE}/orders/scan`, {
+            params: { barcode: barcodeScan.value, kotei_code: currentKotei.value }
+          });
+          order.value = res.data;
+          consumptionList.value = res.data.consumption || [];
+          sapOnline.value = res.data.sap_connected;
+          if (res.data.default_machine) {
+            machineCode.value = res.data.default_machine;
+          }
+          qtyOk.value = order.value.plan_qty;
+          qtyNg.value = 0;
+          activeTab.value = consumptionList.value.length > 0 ? "consumption" : "bom";
+        } catch (err) {
+          alert(err.response?.data?.detail || "Không tìm thấy thông tin chỉ thị");
+          order.value = null;
+          consumptionList.value = [];
+        }
+      };
+
+      // Bắt đầu (F1)
+      const actionStart = async () => {
+        try {
+          const res = await axios.post(`${API_BASE}/report/start`, {
+            order_no: order.value.order_no,
+            lot_no: order.value.lot_no,
+            kotei_code: currentKotei.value,
+            emp_code: user.value.emp_code,
+            machine_code: machineCode.value
+          });
+          processRecordNo.value = res.data.process_record_no;
+          isStarted.value = true;
+          alert("Đã bắt đầu công đoạn lúc: " + res.data.start_time);
+        } catch (err) {
+          alert(err.response?.data?.detail || "Lỗi bắt đầu");
+        }
+      };
+
+      // Hoàn thành (F2)
+      const actionComplete = async () => {
+        // Kiểm tra nhập số Lot cho các vật tư tiêu hao không phải KA (tương tự VBA)
+        for (const item of consumptionList.value) {
+          if (!item.mat_code.startsWith("KA") && !item.lot_no.trim()) {
+            alert(`Vui lòng nhập số Lot (SAPロット番号) cho vật tư: ${item.mat_code} trước khi hoàn thành!`);
+            activeTab.value = "consumption";
+            return;
+          }
+        }
+
+        try {
+          await axios.post(`${API_BASE}/report/complete`, {
+            process_record_no: processRecordNo.value,
+            order_no: order.value.order_no,
+            lot_no: order.value.lot_no,
+            item_code: order.value.item_code,
+            kotei_code: currentKotei.value,
+            emp_code: user.value.emp_code,
+            machine_code: machineCode.value,
+            qty_ok: qtyOk.value,
+            qty_ng: qtyNg.value,
+            work_time_min: workTimeMinutes.value,
+            defects: []
+          });
+          alert("Lưu báo cáo hoàn thành thành công!");
+          loadHistory();
+          actionReset();
+        } catch (err) {
+          alert(err.response?.data?.detail || "Lỗi lưu dữ liệu");
+        }
+      };
+
+      // Làm mới (F3)
+      const actionReset = () => {
+        barcodeScan.value = "";
+        order.value = null;
+        consumptionList.value = [];
+        processRecordNo.value = "";
+        isStarted.value = false;
+        qtyOk.value = 0;
+        qtyNg.value = 0;
+        setTimeout(() => scanInput.value?.focus(), 200);
+      };
+
+      // Tải lịch sử
+      const loadHistory = async () => {
+        if (!user.value) return;
+        try {
+          const res = await axios.get(`${API_BASE}/report/history/${user.value.emp_code}`);
+          historyList.value = res.data;
+        } catch (err) {
+          console.error(err);
+        }
+      };
+
+      // Numpad
+      const pressNum = (n) => {
+        if (activeInput.value === 'qtyOk') {
+          qtyOk.value = Number("" + (qtyOk.value || "") + n);
+        } else {
+          qtyNg.value = Number("" + (qtyNg.value || "") + n);
+        }
+      };
+      const clearNum = () => {
+        if (activeInput.value === 'qtyOk') qtyOk.value = 0;
+        else qtyNg.value = 0;
+      };
+      const switchInput = () => {
+        activeInput.value = activeInput.value === 'qtyOk' ? 'qtyNg' : 'qtyOk';
+      };
+
+      // Phím tắt F1, F2, F3
+      onMounted(() => {
+        window.addEventListener("keydown", (e) => {
+          if (e.key === "F1") { e.preventDefault(); if (order.value && !isStarted.value) actionStart(); }
+          if (e.key === "F2") { e.preventDefault(); if (isStarted.value) actionComplete(); }
+          if (e.key === "F3") { e.preventDefault(); actionReset(); }
+        });
+      });
+
+      return {
+        user, loginEmpCode, sapOnline, currentKotei, machineCode, barcodeScan, order,
+        activeTab, consumptionList, processRecordNo, isStarted, qtyOk, qtyNg,
+        workTimeMinutes, activeInput, historyList, scanInput, loginInput,
+        login, logout, handleScan, actionStart, actionComplete, actionReset,
+        loadHistory, pressNum, clearNum, switchInput
+      };
+    }
+  }).mount("#app");
+</script>
+</body>
+</html>
